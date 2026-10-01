@@ -939,7 +939,17 @@ function showAll(){
 // ═══════════════════════════════════════
 // ════ الدمج الشامل: بيشتغل على كل السجلات مرة واحدة (من غير فلترة شهر) ════
 // عشان الشفتات العابرة لآخر الشهر (زي 30/6 → 1/7) تتدمج صح
+// أقصى مدة شفت مسموح بيها لربط حضور بانصراف (ساعات)
+const MAX_SHIFT_HOURS=20;
+// انصراف قبل الساعة دي ممكن يكون تبع شفت بدأ اليوم اللي قبله (عدّى 12 بالليل)
+const OVERNIGHT_OUT_LIMIT=12*60;
+function dayIndex(dateStr){var p=dateStr.split('-');return Math.round(Date.UTC(+p[0],+p[1]-1,+p[2])/86400000);}
 function pairRecordsGlobal(records){
+  // الفكرة: نحوّل كل تسجيل لـ timestamp حقيقي ونربط كل حضور بأقرب انصراف بعده
+  // خلال MAX_SHIFT_HOURS وقبل الحضور اللي بعده.
+  // الانصراف بعد نص الليل ممكن يتسجل في الشيت بتاريخين:
+  //  (أ) تاريخه الحقيقي (اليوم التالي)  (ب) تاريخ بداية الشفت
+  // عشان كده الانصراف الصبح بدري ليه احتمالين للوقت، وبنجرب الاتنين.
   var perEmp={};
   records.forEach(r=>{
     var key=normalizeName(r.name);
@@ -949,73 +959,54 @@ function pairRecordsGlobal(records){
 
   var cleanRecords=[];
   Object.values(perEmp).forEach(empRecs=>{
-    function sortKey(r){
-      var t;
-      if(r.type==='انصراف فقط'){
-        t=(r.outTime&&r.outTime!=='—')?r.outTime:'23:59';
-      } else {
-        t=(r.inTime&&r.inTime!=='—')?r.inTime:'23:59';
-      }
-      return r.date+'T'+t;
-    }
-    empRecs.sort((a,b)=>sortKey(a).localeCompare(sortKey(b)));
-
-    var openCheckin=null;
+    var ins=[],outs=[];
     empRecs.forEach(r=>{
-      if(r.type==='حضور فقط'){
-        if(openCheckin){
-          cleanRecords.push(openCheckin);
-        }
-        openCheckin=r;
-      }
-      else if(r.type==='انصراف فقط'){
-        if(openCheckin){
-          var outH=t2m(r.outTime), inH=t2m(openCheckin.inTime);
-          var isCrossDay=r.date!==openCheckin.date;
-          if(!isCrossDay&&inH!==null&&outH!==null&&outH<=inH){
-            cleanRecords.push(r);
-         } else {
-          openCheckin.type='كامل';
-          openCheckin.outTime=r.outTime;
-          openCheckin.dist=Math.max(openCheckin.dist||0, r.dist||0);
-          if(isCrossDay&&outH!==null&&outH>=300) openCheckin._crossMidnightLate=true;
-          cleanRecords.push(openCheckin);
-          openCheckin=null;
-        }
-        } else {
-          cleanRecords.push(r);
-        }
+      var inM=t2m(r.inTime),outM=t2m(r.outTime);
+      if(r.type==='حضور فقط'&&inM!==null){
+        ins.push({r:r,abs:dayIndex(r.date)*1440+inM});
+      } else if(r.type==='انصراف فقط'&&outM!==null){
+        var base=dayIndex(r.date)*1440+outM;
+        var cands=[base];
+        if(outM<OVERNIGHT_OUT_LIMIT) cands.push(base+1440); // متسجل بتاريخ بداية الشفت
+        outs.push({r:r,cands:cands,used:false});
       } else {
-        if(openCheckin){cleanRecords.push(openCheckin);openCheckin=null;}
         cleanRecords.push(r);
       }
     });
-    if(openCheckin) cleanRecords.push(openCheckin);
-  });
+    ins.sort((a,b)=>a.abs-b.abs);
 
-  var orphanCheckins=cleanRecords.filter(r=>r.type==='حضور فقط');
-  orphanCheckins.forEach(orphan=>{
-    var orphanDate=orphan.date;
-    var nextDay=new Date(orphanDate+'T00:00');
-    nextDay.setDate(nextDay.getDate()+1);
-    var nextDayStr=nextDay.getFullYear()+'-'+String(nextDay.getMonth()+1).padStart(2,'0')+'-'+String(nextDay.getDate()).padStart(2,'0');
-    var rescueIdx=cleanRecords.findIndex(r=>
-      r!==orphan&&
-      normalizeName(r.name)===normalizeName(orphan.name)&&
-      r.date===nextDayStr&&
-      r.type==='انصراف فقط'
-    );
-    if(rescueIdx!==-1){
-      var rescue=cleanRecords[rescueIdx];
-      orphan.type='كامل';
-      orphan.outTime=rescue.outTime;
-      orphan._rescuedCrossDay=true;
-      cleanRecords.splice(rescueIdx,1);
-    }
+    ins.forEach((ci,i)=>{
+      var limit=ci.abs+MAX_SHIFT_HOURS*60;
+      if(i+1<ins.length) limit=Math.min(limit,ins[i+1].abs);
+      var best=null,bestT=Infinity;
+      outs.forEach(co=>{
+        if(co.used) return;
+        co.cands.forEach(t=>{
+          if(t>ci.abs&&t<=limit&&t<bestT){best=co;bestT=t;}
+        });
+      });
+      if(best){
+        best.used=true;
+        var outDay=Math.floor(bestT/1440), inDay=Math.floor(ci.abs/1440);
+        var paired=Object.assign({},ci.r,{
+          type:'كامل',
+          outTime:best.r.outTime,
+          dist:Math.max(ci.r.dist||0,best.r.dist||0)
+        });
+        if(outDay>inDay){
+          paired._overnight=true;
+          if((bestT%1440)>=300) paired._crossMidnightLate=true; // خلص بعد 5 الصبح
+        }
+        cleanRecords.push(paired);
+      } else {
+        cleanRecords.push(ci.r);
+      }
+    });
+    outs.forEach(co=>{ if(!co.used) cleanRecords.push(co.r); });
   });
 
   return cleanRecords;
-}  
+}
 function buildAnalysisFromRecords(records){
   // ملحوظة: الـ records هنا مفروض تكون متدمجة بالفعل (جايه من PAIRED_RECORDS بعد الفلترة)
   var localIssues=[];
@@ -1054,7 +1045,7 @@ function buildAnalysisFromRecords(records){
           var inM=t2m(r.inTime),outM=t2m(r.outTime);
           if(inM!==null&&outM!==null){
             var m=outM-inM; if(m<0) m+=24*60;
-            dayObj.sessions.push({inTime:r.inTime,outTime:r.outTime,mins:m,_crossMidnightLate:r._crossMidnightLate,_rescuedCrossDay:r._rescuedCrossDay});
+            dayObj.sessions.push({inTime:r.inTime,outTime:r.outTime,mins:m,_crossMidnightLate:r._crossMidnightLate,_overnight:r._overnight});
             dayObj.mins+=m;
             a.totalMins+=m;
             if(m>0&&m<SHORT_SHIFT) addIssueLocal(dayObj,'warn','⚡ شفت قصير جداً ('+date+')','شفت من '+r.inTime+' إلى '+r.outTime+' مدته '+fmtDur(m)+' فقط.',n,date);
@@ -1062,7 +1053,7 @@ function buildAnalysisFromRecords(records){
         }
         if(r.type==='حضور فقط'){
           var inH=t2m(r.inTime);
-          if(inH!==null&&inH>=360&&!r._rescuedCrossDay){
+          if(inH!==null&&inH>=360){
             addIssueLocal(dayObj,'warn','⚠️ حضور بدون انصراف ('+date+')','حضور الساعة '+r.inTime+' بدون انصراف.',n,date);
           }
         }
@@ -1070,7 +1061,6 @@ function buildAnalysisFromRecords(records){
           addIssueLocal(dayObj,'danger','❌ انصراف بدون حضور ('+date+')','انصراف الساعة '+r.outTime+' بدون حضور.',n,date);
         }
         if(r._crossMidnightLate) addIssueLocal(dayObj,'warn','🌙 شفت ليلي انتهى بعد 5 صباحاً ('+date+')','بدأ '+r.inTime+' وانتهى '+r.outTime+' — تأكد من صحة التسجيل.',n,date);
-        if(r._rescuedCrossDay) addIssueLocal(dayObj,'info','🌙 شفت ليلي متجاوز لليوم ('+date+')','بدأ '+r.inTime+' وانتهى '+r.outTime+' في اليوم التالي.',n,date);
       });
 
       if(dayObj.mins>0){
@@ -1197,7 +1187,7 @@ function renderSummary(){
         var rowCls=hasIss?'day-row issue-row':'day-row';
         var sessions=dayObj.sessions||[];
         var isCrossMidnight=sessions.some(s=>s._crossMidnightLate);
-        var isRescued=sessions.some(s=>s._rescuedCrossDay);
+        var isRescued=!isCrossMidnight&&sessions.some(s=>s._overnight);
         html+='<div class="'+rowCls+'">';
         html+='<div><div class="day-date">'+dayObj.date+'</div><div class="day-day-lbl">'+dayObj.day+(dayObj.isFriday?' 🌟':'')+(isCrossMidnight?' 🌙':'')+(isRescued?' 🌙':'')+(sessions.length>1?' ('+sessions.length+' شفتات)':'')+'</div></div>';
         if(sessions.length<=1){
