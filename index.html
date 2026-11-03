@@ -602,11 +602,15 @@ const DEFAULT_EMPS=[
   {name:"راندا",branch:"غرب المول",type:"شيفتات",salary:140,friday:0,holiday:0,tahseen_rate:0,max_hawafiz:0,meal_full:0,meal_shift:100,shift_hours:7},
   {name:"حنين",branch:"غرب المول",type:"عادي",salary:3000,friday:0,holiday:0,tahseen_rate:1,max_hawafiz:400,meal_full:50,meal_shift:100},
   // ────────── غرب المعاهدة ──────────
-  {name:"انجي",branch:"غرب المعاهدة",type:"عادي",salary:0,friday:0,holiday:0,tahseen_rate:1,max_hawafiz:400,meal_full:50,meal_shift:100},
-  {name:"أم كامل",branch:"غرب المعاهدة",type:"عادي",salary:0,friday:0,holiday:0,tahseen_rate:1,max_hawafiz:400,meal_full:50,meal_shift:100},
+  // المرتبات هنا من غير الحوافز (التحسين والحوافز بتتحسب لوحدها)
+  {name:"انجي",branch:"غرب المعاهدة",type:"عادي",salary:4000,friday:0,holiday:0,tahseen_rate:1,max_hawafiz:400,meal_full:50,meal_shift:100},
+  {name:"أم كامل",branch:"غرب المعاهدة",type:"عادي",salary:2800,friday:0,holiday:0,tahseen_rate:1,max_hawafiz:400,meal_full:50,meal_shift:100},
   {name:"ام محمد",branch:"غرب المعاهدة",type:"عادي",salary:0,friday:0,holiday:0,tahseen_rate:1,max_hawafiz:400,meal_full:50,meal_shift:100},
-  {name:"ابراهيم",branch:"غرب المعاهدة",type:"شيفتات",salary:0,friday:0,holiday:0,tahseen_rate:0,max_hawafiz:0,meal_full:0,meal_shift:100,shift_hours:6},
-  {name:"احمد جمعه",branch:"غرب المعاهدة",type:"شيفتات",salary:0,friday:0,holiday:0,tahseen_rate:0,max_hawafiz:0,meal_full:0,meal_shift:100,shift_hours:6},
+  {name:"ابراهيم",branch:"غرب المعاهدة",type:"شيفتات",salary:220,friday:220,holiday:0,tahseen_rate:0,max_hawafiz:0,meal_full:0,meal_shift:100,shift_hours:6},
+  {name:"احمد جمعه",branch:"غرب المعاهدة",type:"شيفتات",salary:250,friday:250,holiday:0,tahseen_rate:0,max_hawafiz:0,meal_full:0,meal_shift:100,shift_hours:6},
+  {name:"دينا",branch:"غرب المعاهدة",type:"عادي",salary:3800,friday:0,holiday:0,tahseen_rate:1,max_hawafiz:400,meal_full:50,meal_shift:100},
+  {name:"ندى",branch:"غرب المعاهدة",type:"عادي",salary:3000,friday:0,holiday:0,tahseen_rate:1,max_hawafiz:400,meal_full:50,meal_shift:100},
+  {name:"هاجر",branch:"غرب المعاهدة",type:"عادي",salary:3000,friday:0,holiday:0,tahseen_rate:1,max_hawafiz:400,meal_full:50,meal_shift:100},
   // ────────── شرق ──────────
   {name:"محمود",branch:"شرق",type:"شيفتات",salary:0,friday:0,holiday:0,tahseen_rate:0,max_hawafiz:0,meal_full:0,meal_shift:100,shift_hours:6},
   {name:"أم طارق",branch:"شرق",type:"عادي",salary:0,friday:0,holiday:0,tahseen_rate:1,max_hawafiz:400,meal_full:50,meal_shift:100},
@@ -621,6 +625,25 @@ let employees=LS.get('noor_emps')||JSON.parse(JSON.stringify(DEFAULT_EMPS));
   var changed=false;
   employees.forEach(e=>{ if(!e.branch){ e.branch='غرب الرئيسي'; changed=true; } });
   if(changed) LS.set('noor_emps',employees);
+})();
+// migration (مرة واحدة): ضبط مرتبات فرع غرب المعاهدة على البيانات المحفوظة في المتصفح
+// الموظفين الجداد بيتضافوا في آخر القائمة عشان ترتيب (index) الموظفين القدام وبيانات الشهور المحفوظة ما تتلخبطش
+(function migrateMoahdaSalaries_v1(){
+  var FLAG='noor_mig_moahda_salaries_v1';
+  if(LS.get(FLAG)) return;
+  var BR='غرب المعاهدة';
+  var nn=s=>String(s||'').trim().replace(/[ً-ٰٟ]/g,'').replace(/[إأآا]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/\s+/g,' ');
+  DEFAULT_EMPS.filter(d=>d.branch===BR&&d.salary>0).forEach(d=>{
+    var e=employees.find(x=>(x.branch||'غرب الرئيسي')===BR&&nn(x.name)===nn(d.name));
+    if(e){
+      e.salary=d.salary;
+      if(e.type==='شيفتات'&&!e.friday) e.friday=d.friday;
+    } else {
+      employees.push(JSON.parse(JSON.stringify(d)));
+    }
+  });
+  LS.set('noor_emps',employees);
+  LS.set(FLAG,true);
 })();
 let currentBranch=LS.get('noor_current_branch')||(employees[0]&&employees[0].branch)||'غرب الرئيسي';
 function saveCurrentBranch(){LS.set('noor_current_branch',currentBranch);}
