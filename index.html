@@ -574,7 +574,7 @@ const DEFAULT_EMPS=[
   {name:"رحمه غرب",branch:"غرب الرئيسي",type:"عادي",salary:0,friday:0,holiday:0,tahseen_rate:1,max_hawafiz:400,meal_full:50,meal_shift:100},
   {name:"ربى",branch:"غرب الرئيسي",type:"عادي",salary:0,friday:0,holiday:0,tahseen_rate:1,max_hawafiz:400,meal_full:50,meal_shift:100},
   {name:"اسماء",branch:"غرب الرئيسي",type:"عادي",salary:0,friday:0,holiday:0,tahseen_rate:1,max_hawafiz:400,meal_full:50,meal_shift:100},
-  {name:"غاده",branch:"غرب الرئيسي",type:"عادي",salary:0,friday:0,holiday:0,tahseen_rate:1,max_hawafiz:400,meal_full:50,meal_shift:100},
+  {name:"غاده",branch:"غرب الرئيسي",type:"شيفتات",salary:150,friday:250,holiday:0,tahseen_rate:0,max_hawafiz:0,meal_full:0,meal_shift:100,shift_hours:7},
   {name:"نورهان",branch:"غرب الرئيسي",type:"عادي",salary:0,friday:0,holiday:0,tahseen_rate:1,max_hawafiz:400,meal_full:50,meal_shift:100},
   {name:"زهراء",branch:"غرب الرئيسي",type:"عادي",salary:0,friday:0,holiday:0,tahseen_rate:1,max_hawafiz:400,meal_full:50,meal_shift:100},
   {name:"سعاد",branch:"غرب الرئيسي",type:"عادي",salary:0,friday:0,holiday:0,tahseen_rate:1,max_hawafiz:400,meal_full:50,meal_shift:100},
@@ -643,6 +643,21 @@ let employees=LS.get('noor_emps')||JSON.parse(JSON.stringify(DEFAULT_EMPS));
     }
   });
   LS.set('noor_emps',employees);
+  LS.set(FLAG,true);
+})();
+// migration (مرة واحدة): تحويل غاده (غرب الرئيسي) من عادي لشيفتات — 150 للشيفت و250 لشيفت الجمعة
+// بيلمس غاده بتاعة غرب الرئيسي بس، وبعد كده أي تعديل يدوي من الإعدادات بيفضل زي ما هو
+(function migrateGhadaShifts_v1(){
+  var FLAG='noor_mig_ghada_shifts_v1';
+  if(LS.get(FLAG)) return;
+  var BR='غرب الرئيسي';
+  var nn=s=>String(s||'').trim().replace(/[ً-ٰٟ]/g,'').replace(/[إأآا]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/\s+/g,' ');
+  var e=employees.find(x=>(x.branch||'غرب الرئيسي')===BR&&nn(x.name)===nn('غاده'));
+  if(e){
+    e.type='شيفتات';e.salary=150;e.friday=250;e.shift_hours=7;
+    e.tahseen_rate=0;e.max_hawafiz=0;e.meal_full=0;
+    LS.set('noor_emps',employees);
+  }
   LS.set(FLAG,true);
 })();
 let currentBranch=LS.get('noor_current_branch')||(employees[0]&&employees[0].branch)||'غرب الرئيسي';
